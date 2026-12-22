@@ -1,0 +1,8 @@
+case	source	original	replacement	first open goal
+Replace checksum spaces with NULs	tar_fields/src/lib.rt	32usize } else { b as usize	0usize } else { b as usize	goal loop-b-preserved, line 34 : checksum.loop-b
+Leave aligned records with one excess zero	tar_fields/src/lib.rt	if rem == 0 { 0 }	if rem == 0 { 1 }	goal returns-clause-exact, line 49 : ⟦result ≡ specs.padding size⟧
+Malformed path joins prefix with colon	tar_header/src/lib.rt	out.push(47);	out.push(58);	goal returns-clause-exact, line 40 : ⟦result ≡ specs.path xs.now⟧
+Permit a non-NUL-filled archive pad	tar_stream/src/lib.rt	if !tar_fields::zeros(xs.split_at(n).0)	if tar_fields::zeros(xs.split_at(n).0)	goal returns-then-zeros-clause-exact, line 50 : ⟦result ≡ specs.event self.now xs.now eof⟧
+Emit only one terminal record	tar_build/src/lib.rt	Some(1024)	Some(512)	goal returns-clause-exact, line 77 : ⟦(self.new, result) ≡ specs.finish self.old⟧
+Reverse the two marker events	tar_stream/src/lib.rt	return (if self.phase == 1 { 6 } else { 5 }, 512, 0, 0);	return (if self.phase == 1 { 5 } else { 6 }, 512, 0, 0);	goal returns-then-zeros-clause-exact, line 56 : ⟦result ≡ specs.event self.now xs.now eof⟧
+Append markers twice on finish	tar_build/src/lib.rt	if self.phase == 2 { return Some(0); }	if self.phase == 2 { return Some(1024); }	goal returns-then-phase-eq2-clause-exact, line 74 : ⟦(self.new, result) ≡ specs.finish self.old⟧

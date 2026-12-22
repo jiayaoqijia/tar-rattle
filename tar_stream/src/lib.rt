@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+use std::marker::Model;
+
+pub type Event = (u8, usize, usize, u8);
+
+fn short(eof: bool) -> Event
+    ensures { result ≡ specs.short eof }
+{ (if eof { 1 } else { 0 }, 0, 0, 0) }
+
+#[derive(Drop)]
+pub struct Archive {
+    phase: u8,
+    body: usize,
+    pad: usize,
+}
+
+impl Model for Archive {
+    ghost Value = { specs.State };
+    ghost Archive = { λ phase body pad. (phase, body, pad) };
+}
+
+impl Archive {
+    pub fn new() -> Self
+        ensures { result ≡ (0, 0, 0) }
+    { Self { phase: 0, body: 0, pad: 0 } }
+
+    /// Terminal phase (0 reading, 1 one zero record, 2 ended), body and padding left.
+    pub fn status(&self) -> (u8, usize, usize)
+        ensures { result ≡ self.now }
+    { (self.phase, self.body, self.pad) }
+
+    fn event(&self, xs: &[u8], eof: bool) -> Event
+        ensures exact { result ≡ specs.event self.now xs.now eof }
+        ensures bound { result.1 ≤ length xs.now }
+        ensures data { result.0 ≡ 3 → (0 < result.1) × (result.1 ≤ self.now.1) }
+        ensures pad { result.0 ≡ 4 → (0 < result.1) × (result.1 ≤ self.now.2) }
+        ensures record { result.0 ≡ 2 → result.1 ≡ 512 }
+    {
+        if self.phase == 2 { return short(true); }
+        if xs.is_empty() { return short(eof); }
+        if self.body != 0 {
+            let n = if xs.len() < self.body { xs.len() } else { self.body };
+            return (3, n, 0, 0);
+        }
+        if self.pad != 0 {
+            let n = if xs.len() < self.pad { xs.len() } else { self.pad };
+            if !tar_fields::zeros(xs.split_at(n).0) { return short(true); }
+            return (4, n, 0, 0);
+        }
+        if xs.len() < 512 { return short(eof); }
+        let h = xs.split_at(512).0;
+        if tar_fields::zeros(h) {
+            return (if self.phase == 1 { 6 } else { 5 }, 512, 0, 0);
+        }
+        if self.phase == 1 { return short(true); }
+        match tar_header::read(h) {
+            None => short(true),
+            Some((kind, n)) => (2, 512, n, kind),
+        }
+    }
+
+    /// Pass the unread suffix. Keep that suffix only when more data is needed.
+    /// Returns (tag, consumed, entry size, type byte). Tags 0 need more, 1 error,
+    /// 2 header, 3 body, 4 zero padding, 5 first zero record, 6 end.
+    pub fn next(&mut self, xs: &[u8], eof: bool) -> Event
+        ensures exact { result ≡ specs.event self.old xs.now eof }
+        ensures state { self.new ≡ specs.next self.old result }
+        ensures bound { result.1 ≤ length xs.now }
+        ensures atomic { result.0 < 2 → self.new ≡ self.old }
+        ensures data { result.0 ≡ 3 → self.new.1 + result.1 ≡ self.old.1 }
+        ensures pad { result.0 ≡ 4 → self.new.2 + result.1 ≡ self.old.2 }
+        ensures record { result.0 ≡ 2 → (result.1 ≡ 512) × (self.new.1 ≡ result.2) × (self.new.2 < 512) × ((self.new.1 + self.new.2) % 512 ≡ 0) }
+    {
+        let c = self.event(xs, eof);
+        if c.0 == 2 {
+            *self = Self { phase: 0, body: c.2, pad: tar_fields::padding(c.2) };
+        } else if c.0 == 3 {
+            self.body -= c.1;
+        } else if c.0 == 4 {
+            self.pad -= c.1;
+        } else if c.0 == 5 {
+            self.phase = 1;
+        } else if c.0 == 6 {
+            self.phase = 2;
+        }
+        c
+    }
+}

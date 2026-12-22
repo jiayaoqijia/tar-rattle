@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// Octal field trimmed of ASCII spaces and truncated at the first NUL.
+/// The running value must fit within twelve octal digits.
+pub fn octal(xs: &[u8]) -> Option<usize>
+    ensures exact { result ≡ specs.octal xs.now 0 false false }
+    ensures bounded { (n : _) → result ≡ Some n → n < 68719476736 }
+{
+    let mut v = 0usize;
+    let mut seen = false;
+    let mut pad = false;
+    for &b in xs {
+        if b == 0 { return if seen { Some(v) } else { None }; }
+        if b == 32 { pad = seen; }
+        else {
+            if pad || b < 48 || b > 55 || v > 8589934591 { return None; }
+            v = v * 8 + (b as usize - 48);
+            seen = true;
+        }
+    }
+    if seen { Some(v) } else { None }
+}
+
+/// Unsigned POSIX checksum. Treat all eight checksum slots as spaces.
+pub fn checksum(xs: &[u8]) -> Option<usize>
+    ensures exact { result ≡ specs.checksum xs.now }
+    ensures bounded { (n : _) → result ≡ Some n → n ≤ 130560 }
+{
+    if xs.len() != 512 { return None; }
+    let mut pos = 0usize;
+    let mut total = 0usize;
+    for &b in xs {
+        let value = if pos >= 148 && pos < 156 { 32usize } else { b as usize };
+        total += value;
+        pos += 1;
+    }
+    Some(total)
+}
+
+/// Minimum padding for a multiple of the 512-byte record size.
+pub fn padding(size: usize) -> usize
+    ensures exact { result ≡ specs.padding size }
+    ensures bounded { result < 512 }
+    ensures aligned { (size + result) % 512 ≡ 0 }
+{
+    let rem = size % 512;
+    if rem == 0 { 0 } else { 512 - rem }
+}
+
+pub fn first_nul(xs: &[u8]) -> usize
+    ensures exact { result ≡ specs.first xs.now 0 }
+    ensures bounded { result ≤ length xs.now }
+{
+    let mut pos = 0usize;
+    for &b in xs {
+        if b == 0 { return pos; }
+        pos += 1;
+    }
+    pos
+}
+
+pub fn zeros(xs: &[u8]) -> bool
+    ensures exact { result ≡ specs.zeros xs.now }
+{
+    for &b in xs {
+        if b != 0 { return false; }
+    }
+    true
+}

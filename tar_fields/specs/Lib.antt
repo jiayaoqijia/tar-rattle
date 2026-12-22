@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub octal : Bytes → ℕ → Bool → Bool → Option ℕ
+octal [] v seen _ = cond seen (Some v) None
+octal (b ∷ more) v seen pad =
+    cond (eqb b 0) (cond seen (Some v) None)
+    (cond (eqb b 32) (octal more v seen seen)
+    (cond (pad || ltb b 48 || ltb 55 b || ltb 8589934591 v) None
+          (octal more (v * 8 + (b - 48)) true false)))
+
+abbrev pub sum : Bytes → ℕ → ℕ → ℕ
+sum [] _ total = total
+sum (b ∷ more) i total =
+    sum more (i + 1) (total + cond (leb 148 i && ltb i 156) 32 b)
+
+abbrev pub checksum : Bytes → Option ℕ
+checksum xs = cond (eqb (length xs) 512) (Some (sum xs 0 0)) None
+
+abbrev pub padding : ℕ → ℕ
+padding n = cond (eqb (n % 512) 0) 0 (512 - (n % 512))
+
+abbrev pub first : Bytes → ℕ → ℕ
+first [] i = i
+first (b ∷ more) i = cond (eqb b 0) i (first more (i + 1))
+
+abbrev pub zeros : Bytes → Bool
+zeros [] = true
+zeros (b ∷ more) = eqb b 0 && zeros more

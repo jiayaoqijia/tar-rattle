@@ -1,0 +1,42 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+use Rattle.tar_fields.specs as fields
+use Rattle.tar_header.specs as header
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub State : Type 0
+State = ℕ × ℕ × ℕ
+abbrev pub Event : Type 0
+Event = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub short : Bool → Event
+short eof = (cond eof 1 0, 0, 0, 0)
+
+abbrev pub event : State → Bytes → Bool → Event
+event s xs eof =
+    let len = length xs in
+    let block = take 512 xs in
+    let p = cond (ltb len s.2) len s.2 in
+    cond (eqb s.0 2) (short true)
+    (cond (eqb len 0) (short eof)
+    (cond (ltb 0 s.1) (3, cond (ltb len s.1) len s.1, 0, 0)
+    (cond (ltb 0 s.2) (cond (fields.zeros (take p xs)) (4, p, 0, 0) (short true))
+    (cond (ltb len 512) (short eof)
+    (cond (fields.zeros block) (cond (eqb s.0 1) 6 5, 512, 0, 0)
+    (cond (eqb s.0 1) (short true)
+      (elim (header.read block) [
+        | None ↦ short true
+        | Some r ↦ (2, 512, r.1, r.0)
+      ])))))))
+
+abbrev pub next : State → Event → State
+next s c =
+    cond (eqb c.0 2) (0, c.2, fields.padding c.2)
+    (cond (eqb c.0 3) (s.0, s.1 - c.1, s.2)
+    (cond (eqb c.0 4) (s.0, s.1, s.2 - c.1)
+    (cond (eqb c.0 5) (1, s.1, s.2)
+    (cond (eqb c.0 6) (2, s.1, s.2) s))))

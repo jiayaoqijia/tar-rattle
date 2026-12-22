@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+use tar_fields::{checksum, first_nul, octal};
+
+/// Ustar identity, regular-file/dir type, payload size and checksum.
+/// Only the ordinary unsigned POSIX checksum is accepted.
+pub fn read(xs: &[u8]) -> Option<(u8, usize)>
+    ensures exact { result ≡ specs.read xs.now }
+    ensures bound { (r : _) → result ≡ Some r → (length xs.now ≡ 512) × (r.1 < 68719476736) }
+    ensures dir { (r : _) → result ≡ Some r → r.0 ≡ 53 → r.1 ≡ 0 }
+{
+    if xs.len() != 512 { return None; }
+    if xs.split_at(257).1.split_at(8).0 != b"ustar\x0000" { return None; }
+    if xs[0] == 0 { return None; }
+    let kind = xs[156];
+    if kind != 0 && kind != 48 && kind != 53 { return None; }
+    let stored = octal(xs.split_at(148).1.split_at(8).0)?;
+    if checksum(xs)? != stored { return None; }
+    let size = octal(xs.split_at(124).1.split_at(12).0)?;
+    if kind == 53 && size != 0 { return None; }
+    Some((kind, size))
+}
+
+/// Raw header name and prefix, joined by a single slash when prefix exists.
+/// Call read first. No path normalization or filesystem safety checks.
+pub fn path(xs: &[u8]) -> Option<Vec<u8>>
+    ensures exact { result ≡ specs.path xs.now }
+    ensures bounded { (v : _) → result ≡ Some v → length v ≤ 256 }
+{
+    if xs.len() != 512 { return None; }
+    let names = xs.split_at(100).0;
+    let prefixes = xs.split_at(345).1.split_at(155).0;
+    let n = first_nul(names);
+    let k = first_nul(prefixes);
+    let mut out = prefixes.split_at(k).0.to_vec();
+    if k > 0 { out.push(47); }
+    out.extend_from_slice(names.split_at(n).0);
+    Some(out)
+}
+
+/// Raw mode, uid, gid and mtime fields. Missing fields remain absent.
+pub fn attributes(xs: &[u8]) -> Option<(Option<usize>, Option<usize>, Option<usize>, Option<usize>)>
+    ensures { result ≡ specs.attributes xs.now }
+{
+    if xs.len() != 512 { return None; }
+    Some((octal(xs.split_at(100).1.split_at(8).0),
+          octal(xs.split_at(108).1.split_at(8).0),
+          octal(xs.split_at(116).1.split_at(8).0),
+          octal(xs.split_at(136).1.split_at(12).0)))
+}

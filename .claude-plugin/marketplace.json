@@ -1,0 +1,11 @@
+{
+  "name": "tar-rattle",
+  "owner": {"name": "jiayaoqijia"},
+  "plugins": [
+    {
+      "name": "tar-rattle",
+      "source": "./",
+      "description": "Use the incremental tar reader and byte-budget builder."
+    }
+  ]
+}

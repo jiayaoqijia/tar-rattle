@@ -1,0 +1,24 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget, false, length, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌≡◌
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.tar_fields.crate.given {𝓁} as ask
+use Rattle.tar_fields.specs as s
+abbrev pub octal : ask.octal-given
+octal = record {
+    loop-b = λ a. (a.v < 68719476736) ×
+        (s.octal a.b-iterator a.v a.seen a.pad ≡ s.octal a.xs.now 0 false false);
+}
+abbrev pub checksum : ask.checksum-given
+checksum = record {
+    loop-b = λ a. (a.pos + length a.b-iterator ≡ 512) × (a.total ≤ a.pos * 255) ×
+        (s.sum a.b-iterator a.pos a.total ≡ s.sum a.xs.now 0 0);
+}
+abbrev pub first_nul : ask.first_nul-given
+first_nul = record {
+    loop-b = λ a. (a.pos + length a.b-iterator ≡ length a.xs.now) ×
+        (s.first a.b-iterator a.pos ≡ s.first a.xs.now 0);
+}
+abbrev pub zeros : ask.zeros-given
+zeros = record {
+    loop-b = λ a. s.zeros a.b-iterator ≡ s.zeros a.xs.now;
+}

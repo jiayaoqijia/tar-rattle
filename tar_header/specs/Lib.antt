@@ -1,0 +1,44 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+from Rattle.core.specs.Traits.Cmp use list_eq
+use Rattle.tar_fields.specs as fields
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+
+abbrev pub number : Bytes → ℕ → ℕ → Option ℕ
+number xs i n = fields.octal (take n (drop i xs)) 0 false false
+
+abbrev pub read : Bytes → Option (ℕ × ℕ)
+read xs =
+    let kind = get_or xs 156 0 in
+    cond (eqb (length xs) 512 &&
+          list_eq eqb (take 8 (drop 257 xs)) [ 117, 115, 116, 97, 114, 0, 48, 48 ] &&
+          not (eqb (get_or xs 0 0) 0) && (eqb kind 0 || eqb kind 48 || eqb kind 53))
+    (elim (number xs 148 8) [
+      | None ↦ None
+      | Some stored ↦ elim (fields.checksum xs) [
+        | None ↦ None
+        | Some computed ↦ cond (eqb stored computed) (elim (number xs 124 12) [
+           | None ↦ None
+           | Some n ↦ cond (eqb kind 53 && not (eqb n 0)) None (Some (kind, n))
+        ]) None
+      ]
+    ]) None
+
+abbrev pub path : Bytes → Option Bytes
+path xs =
+    let pref = take 155 (drop 345 xs) in
+    let names = take 100 xs in
+    let k = fields.first pref 0 in
+    let n = fields.first names 0 in
+    let start = take k pref in
+    cond (eqb (length xs) 512)
+       (Some ((cond (ltb 0 k) (start ++ [ 47 ]) start) ++ take n names)) None
+
+abbrev pub attributes : Bytes → Option (Option ℕ × Option ℕ × Option ℕ × Option ℕ)
+attributes xs = cond (eqb (length xs) 512)
+    (Some (number xs 100 8, number xs 108 8, number xs 116 8, number xs 136 12)) None

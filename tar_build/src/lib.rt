@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+use std::marker::Model;
+
+/// Exact byte budget for one streaming output sink. The caller performs I/O.
+#[derive(Drop)]
+pub struct Builder {
+    phase: u8,
+    left: usize,
+    pad: usize,
+}
+
+impl Model for Builder {
+    ghost Value = { specs.State };
+    ghost Builder = { λ phase left pad. (phase, left, pad) };
+}
+
+impl Builder {
+    pub fn new() -> Self
+        ensures { result ≡ (0, 0, 0) }
+    { Self { phase: 0, left: 0, pad: 0 } }
+
+    /// Phase 0 ready, 1 member open, 2 finished. Body and padding bytes due.
+    pub fn status(&self) -> (u8, usize, usize)
+        ensures { result ≡ self.now }
+    { (self.phase, self.left, self.pad) }
+
+    /// On success emit this exact 512-byte record once.
+    pub fn begin(&mut self, h: &[u8]) -> bool
+        ensures exact { (self.new, result) ≡ specs.begin self.old h.now }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures aligned { result ≡ true → (length h.now ≡ 512) × (self.new.2 < 512) × ((self.new.1 + self.new.2) % 512 ≡ 0) }
+    {
+        if self.phase != 0 { return false; }
+        match tar_header::read(h) {
+            None => false,
+            Some((_, n)) => {
+                *self = Self { phase: 1, left: n, pad: tar_fields::padding(n) };
+                true
+            }
+        }
+    }
+
+    /// Only write this chunk to the sink if accepted.
+    pub fn write(&mut self, xs: &[u8]) -> bool
+        ensures exact { (self.new, result) ≡ specs.write self.old (length xs.now) }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures budget { result ≡ true → self.new.1 + length xs.now ≡ self.old.1 }
+    {
+        if self.phase != 1 || self.left < xs.len() { return false; }
+        self.left -= xs.len();
+        true
+    }
+
+    /// On success emit exactly this many zero bytes before another header.
+    pub fn end(&mut self) -> Option<usize>
+        ensures exact { (self.new, result) ≡ specs.end self.old }
+        ensures atomic { result ≡ None → self.new ≡ self.old }
+        ensures complete { (n : _) → result ≡ Some n → (self.old.1 ≡ 0) × (n ≡ self.old.2) }
+    {
+        if self.phase != 1 || self.left != 0 { return None; }
+        let n = self.pad;
+        *self = Self::new();
+        Some(n)
+    }
+
+    /// Emit the two zero records once. Reject unfinished members.
+    pub fn finish(&mut self) -> Option<usize>
+        ensures exact { (self.new, result) ≡ specs.finish self.old }
+        ensures atomic { result ≡ None → self.new ≡ self.old }
+    {
+        if self.phase == 2 { return Some(0); }
+        if self.phase != 0 { return None; }
+        self.phase = 2;
+        Some(1024)
+    }
+}
