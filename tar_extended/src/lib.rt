@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn meta(kind: u8) -> bool
+    ensures { result ≡ specs.meta kind }
+{ kind == 75 || kind == 76 || kind == 120 }
+
+/// A local size override applies only to the following logical member.
+/// Reserve room for the header and worst-case rounding.
+pub fn size(k: u8, n: usize, over: Option<usize>, cap: usize) -> Option<usize>
+    ensures exact { result ≡ specs.size k n over cap }
+    ensures limited { (v : _) → result ≡ Some v → specs.meta k ≡ true → (0 < v) × (v ≤ cap) × (v ≤ 1048576) }
+    ensures fit { (v : _) → result ≡ Some v → v + 1023 < 18446744073709551616 }
+{
+    if meta(k) {
+        if n == 0 || n > cap || n > 1048576 { return None; }
+        return match over { None => Some(n), Some(_) => None };
+    }
+    let m = match over { None => n, Some(v) => v };
+    if k == 0 || k == 48 {
+        if m > 18446744073709550592 { return None; }
+        return Some(m);
+    }
+    if (k == 49 || k == 50 || k == 53) && m == 0 { return Some(0); }
+    None
+}
+
+fn dialect(xs: &[u8]) -> Option<bool>
+    requires { length xs.now ≡ 512 }
+    ensures { result ≡ specs.dialect xs.now }
+{
+    let marker = xs.split_at(257).1.split_at(8).0;
+    if marker == b"ustar  \0" { return Some(true); }
+    if marker == b"ustar\x0000" { return Some(false); }
+    None
+}
+
+/// Type byte, effective size and GNU flag. Pass the remaining metadata
+/// budget and only a previously validated local size override.
+pub fn read(xs: &[u8], over: Option<usize>, cap: usize) -> Option<(u8, usize, bool)>
+    ensures exact { result ≡ specs.read xs.now over cap }
+    ensures limited { (r : _) → result ≡ Some r → specs.meta r.0 ≡ true → (r.1 ≤ cap) × (r.1 ≤ 1048576) }
+    ensures record { (r : _) → result ≡ Some r → (length xs.now ≡ 512) × (r.1 + 1023 < 18446744073709551616) }
+{
+    if xs.len() != 512 || (xs[0] == 0 && xs[156] != 120) { return None; }
+    let gnu = dialect(xs)?;
+    let c = tar_fields::octal(xs.split_at(148).1.split_at(8).0)?;
+    if tar_fields::checksum(xs)? != c { return None; }
+    let n = tar_numbers::read(xs.split_at(124).1.split_at(12).0)?;
+    let k = xs[156];
+    Some((k, size(k, n, over, cap)?, gnu))
+}
+
+/// Require a single terminal NUL and at least one name byte.
+pub fn long(xs: &[u8], cap: usize) -> Option<&[u8]>
+    ensures exact { elim result [ None ↦ None | Some s ↦ Some s.now ] ≡ specs.long xs.now cap }
+    ensures bound { (s : _) → result ≡ Some s → (length s.now + 1 ≡ length xs.now) × (length s.now < cap) }
+{
+    if xs.len() < 2 || xs.len() > cap || xs.len() > 1048576 { return None; }
+    if tar_fields::first_nul(xs) != xs.len() - 1 { return None; }
+    Some(xs.split_at(xs.len() - 1).0)
+}
+
+/// GNU names use no ustar prefix. The link field has the same position
+/// in both dialects.
+pub fn name(xs: &[u8], link: bool) -> Option<&[u8]>
+    ensures exact { elim result [ None ↦ None | Some s ↦ Some s.now ] ≡ specs.name xs.now link }
+    ensures bound { (s : _) → result ≡ Some s → length s.now ≤ 100 }
+{
+    if xs.len() != 512 { return None; }
+    let rest = if link { xs.split_at(157).1 } else { xs };
+    let label = rest.split_at(100).0;
+    Some(label.split_at(tar_fields::first_nul(label)).0)
+}
+
+/// Mode, uid, gid, mtime. Only mode is always octal.
+pub fn attributes(xs: &[u8]) -> Option<(Option<usize>, Option<usize>, Option<usize>, Option<usize>)>
+    ensures { result ≡ specs.attributes xs.now }
+{
+    if xs.len() != 512 { return None; }
+    Some((tar_fields::octal(xs.split_at(100).1.split_at(8).0),
+          tar_numbers::read(xs.split_at(108).1.split_at(8).0),
+          tar_numbers::read(xs.split_at(116).1.split_at(8).0),
+          tar_numbers::read(xs.split_at(136).1.split_at(12).0)))
+}

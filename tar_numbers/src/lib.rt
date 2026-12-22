@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+fn be(xs: &[u8], short: bool) -> usize
+    requires { length xs.now ≡ 8 }
+    ensures { result ≡ specs.be xs.now short }
+{
+    let a = (if short { xs[0] % 128 } else { xs[0] }) as usize;
+    let b = a * 256 + xs[1] as usize;
+    let c = b * 256 + xs[2] as usize;
+    let d = c * 256 + xs[3] as usize;
+    let e = d * 256 + xs[4] as usize;
+    let f = e * 256 + xs[5] as usize;
+    let g = f * 256 + xs[6] as usize;
+    g * 256 + xs[7] as usize
+}
+
+/// Eight or twelve bytes. A positive binary value uses the top bit as a
+/// marker. Reject negative encodings and any magnitude beyond the API.
+pub fn read(xs: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.read xs.now }
+{
+    if xs.len() != 8 && xs.len() != 12 { return None; }
+    if xs[0] < 128 { return tar_fields::octal(xs); }
+    if xs.len() == 8 {
+        if xs[0] >= 192 { return None; }
+        return Some(be(xs, true));
+    }
+    if xs[0] != 128 || xs[1] != 0 || xs[2] != 0 || xs[3] != 0 { return None; }
+    Some(be(xs.split_at(4).1, false))
+}

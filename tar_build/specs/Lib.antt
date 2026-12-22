@@ -3,6 +3,7 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
     take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
 from native.List use get_or
+use Rattle.tar_extended.specs as ext
 use Rattle.tar_fields.specs as fields
 use Rattle.tar_header.specs as header
 abbrev pub Bytes : Type 0
@@ -26,3 +27,10 @@ end s = cond (eqb s.0 1 && eqb s.1 0) ((0, 0, 0), Some s.2) (s, None)
 abbrev pub finish : State → State × Option ℕ
 finish s = cond (eqb s.0 2) (s, Some 0)
            (cond (eqb s.0 0) ((2, s.1, s.2), Some 1024) (s, None))
+
+abbrev pub begin_extended : State → Bytes → State × Bool
+begin_extended s h = cond (eqb s.0 0)
+    (elim (ext.read h None 1048576) [
+        | None ↦ (s, false)
+        | Some r ↦ cond (eqb r.0 120) (s, false) ((1, r.1, fields.padding r.1), true)
+    ]) (s, false)

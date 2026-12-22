@@ -1,7 +1,7 @@
 {
   "name": "tar-rattle",
   "version": "0.1.0",
-  "description": "Read and build ustar streams with checked 512-byte framing and payload budgets.",
+  "description": "Read and build ustar and GNU streams with checked 512-byte framing and payload budgets.",
   "author": {"name": "jiayaoqijia"},
   "license": "GPL-3.0-only"
 }

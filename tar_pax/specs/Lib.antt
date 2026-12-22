@@ -1,0 +1,37 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+use Rattle.tar_fields.specs as fields
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub decimal : Bytes → ℕ → Bool → Option ℕ
+decimal [] n seen = cond seen (Some n) None
+decimal (b ∷ tail) n seen =
+    let d = b - 48 in
+    cond (ltb b 48 || ltb 57 b || ltb 18446744073709551615 (n * 10 + d))
+        None (decimal tail (n * 10 + d) true)
+
+abbrev pub index : Bytes → ℕ → ℕ → ℕ
+index [] _ i = i
+index (b ∷ more) needle i = cond (eqb b needle) i (index more needle (i + 1))
+
+-- One nonempty key and value. Require a single newline exactly at the
+-- end of the declared length. Embedded NULs and line breaks are rejected.
+abbrev pub read : Bytes → Option (ℕ × ℕ × ℕ)
+read xs =
+    let p = index xs 32 0 in
+    cond (leb (length xs) 1048576 && ltb p (length xs))
+      (elim (decimal (take p xs) 0 false) [
+        | None ↦ None
+        | Some n ↦
+            let k = p + 1 in
+            let row = take (n - 1) xs in
+            let eq = index row 61 0 in
+            cond (leb n (length xs) && ltb k n && eqb (get_or xs (n - 1) 0) 10 &&
+                  eqb (index row 10 0) (length row) && eqb (fields.first row 0) (length row) &&
+                  ltb k eq && ltb (eq + 1) (length row))
+               (Some (k, eq, n)) None
+      ]) None

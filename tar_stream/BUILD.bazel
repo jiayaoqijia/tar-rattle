@@ -7,5 +7,6 @@ rattle_library(
         "@rattle//library/std",
         "//tar_fields",
         "//tar_header",
+        "//tar_extended",
     ],
 )

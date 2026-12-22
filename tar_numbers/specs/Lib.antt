@@ -1,0 +1,29 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+use Rattle.tar_fields.specs as fields
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- Big-endian unsigned integer from the last eight bytes. For a short
+-- field remove the binary marker from the high byte.
+abbrev pub be : Bytes → Bool → ℕ
+be xs short =
+    let high = get_or xs 0 0 in
+    let a = cond short (high % 128) high in
+    ((((((a * 256 + get_or xs 1 0) * 256 + get_or xs 2 0) * 256 + get_or xs 3 0)
+        * 256 + get_or xs 4 0) * 256 + get_or xs 5 0) * 256 + get_or xs 6 0)
+        * 256 + get_or xs 7 0
+
+abbrev pub read : Bytes → Option ℕ
+read xs =
+    let hi = get_or xs 0 0 in
+    cond (eqb (length xs) 8 || eqb (length xs) 12)
+      (cond (ltb hi 128) (fields.octal xs 0 false false)
+        (cond (eqb (length xs) 8)
+          (cond (ltb hi 192) (Some (be xs true)) None)
+          (cond (eqb hi 128 && eqb (get_or xs 1 0) 0 &&
+                 eqb (get_or xs 2 0) 0 && eqb (get_or xs 3 0) 0)
+             (Some (be (drop 4 xs) false)) None))) None

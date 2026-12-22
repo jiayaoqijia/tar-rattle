@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn decimal(xs: &[u8]) -> Option<usize>
+    ensures exact { result ≡ specs.decimal xs.now 0 false }
+{
+    let mut n = 0usize;
+    let mut seen = false;
+    for &b in xs {
+        if b < 48 || b > 57 { return None; }
+        let d = b as usize - 48;
+        if n > 1844674407370955161 || (n == 1844674407370955161 && d > 5) { return None; }
+        n = n * 10 + d;
+        seen = true;
+    }
+    if seen { Some(n) } else { None }
+}
+
+fn index(xs: &[u8], needle: u8) -> usize
+    ensures exact { result ≡ specs.index xs.now needle 0 }
+    ensures bound { result ≤ length xs.now }
+{
+    let mut i = 0usize;
+    for &b in xs {
+        if b == needle { return i; }
+        i += 1;
+    }
+    i
+}
+
+/// Return the key start, equals sign and first unread byte of a local
+/// PAX record. The value ends just before the final newline.
+pub fn read(xs: &[u8]) -> Option<(usize, usize, usize)>
+    ensures exact { result ≡ specs.read xs.now }
+    ensures bound { (r : _) → result ≡ Some r → (0 < r.0) × (r.0 < r.1) × (r.1 + 2 < r.2) × (r.2 ≤ length xs.now) }
+{
+    if xs.len() > 1048576 { return None; }
+    let p = index(xs, 32);
+    if p == xs.len() { return None; }
+    let n = decimal(xs.split_at(p).0)?;
+    let k = p + 1;
+    if n > xs.len() || n <= k || xs[n - 1] != 10 { return None; }
+    let row = xs.split_at(n - 1).0;
+    if index(row, 10) != row.len() || tar_fields::first_nul(row) != row.len() { return None; }
+    let eq = index(row, 61);
+    if k >= eq || eq + 1 >= row.len() { return None; }
+    Some((k, eq, n))
+}

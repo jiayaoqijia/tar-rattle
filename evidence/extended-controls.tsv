@@ -1,0 +1,9 @@
+case	source	original	replacement	first open goal
+Reject the last decimal digit of usize MAX	tar_pax/src/lib.rt	d > 5	d >= 5	goal returns-then-d-ge5-clause-exact, line 13 : ⟦result ≡ specs.decimal xs.now 0 false⟧
+Ignore a local PAX size override	tar_extended/src/lib.rt	None => n, Some(v) => v	None => n, Some(_v) => n	goal returns-then-m-gt18446744073709550592-clause-exact, line 22 : ⟦result ≡ specs.size k n over cap⟧
+Admit a negative base-256 identifier	tar_numbers/src/lib.rt	xs[0] >= 192	xs[0] > 192	goal returns-then-len-eq8, line 28 : ⟦result ≡ specs.read xs.now⟧
+Shift the leading octal size digit	tar_encode/src/lib.rt	digit(n, 1073741824)	digit(n, 134217728)	goal returns-then-n-lt8589934592-clause-exact, line 37 : ⟦result ≡ specs.wide n binary⟧
+Accept a local PAX header into the GNU writer	tar_build/src/lib.rt	if k == 120 { return false; }	if k == 119 { return false; }	goal returns-clause-exact, line 97 : ⟦(self.new, result) ≡ specs.begin_extended self.old h.now⟧
+Use a colon instead of a PAX equals delimiter	tar_pax/src/lib.rt	let eq = index(row, 61);	let eq = index(row, 58);	goal returns-then-eq-len-clause-exact, line 47 : ⟦result ≡ specs.read xs.now⟧
+Reject exactly full metadata	tar_extended/src/lib.rt	n > cap || n > 1048576	n >= cap || n > 1048576	goal returns-then-n-gt1048576-clause-exact, line 17 : ⟦result ≡ specs.size k n over cap⟧
+Allow an extended header with padding still due	tar_stream/src/lib.rt	self.pad != 0 { return None; }	self.pad == 0 { return None; }	goal returns-then-pad-eq0-clause-exact, line 105 : ⟦(self.new, result) ≡ specs.admit self.old h.now over cap⟧

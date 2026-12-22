@@ -1,0 +1,71 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+from Rattle.core.specs.Traits.Cmp use list_eq
+use Rattle.tar_fields.specs as fields
+use Rattle.tar_header.specs as h
+use Rattle.tar_numbers.specs as num
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub meta : ℕ → Bool
+meta k = eqb k 75 || eqb k 76 || eqb k 120
+
+abbrev pub size : ℕ → ℕ → Option ℕ → ℕ → Option ℕ
+size k n over cap =
+    let effective : ℕ = elim over [ None ↦ n | Some m ↦ m ] in
+    cond (meta k)
+      (elim over [
+          | Some _ ↦ None
+          | None ↦ cond (ltb 0 n && leb n cap && leb n 1048576) (Some n) None
+      ])
+      (cond ((eqb k 0 || eqb k 48) && leb effective 18446744073709550592)
+           (Some effective)
+           (cond ((eqb k 49 || eqb k 50 || eqb k 53) && eqb effective 0)
+                (Some 0) None))
+
+abbrev pub dialect : Bytes → Option Bool
+dialect xs =
+    let tag = take 8 (drop 257 xs) in
+    cond (list_eq eqb tag [ 117, 115, 116, 97, 114, 32, 32, 0 ]) (Some true)
+    (cond (list_eq eqb tag [ 117, 115, 116, 97, 114, 0, 48, 48 ]) (Some false) None)
+
+abbrev pub read : Bytes → Option ℕ → ℕ → Option (ℕ × ℕ × Bool)
+read xs over cap =
+    let k = get_or xs 156 0 in
+    cond (eqb (length xs) 512 && (eqb k 120 || not (eqb (get_or xs 0 0) 0)))
+     (elim (dialect xs) [
+       | None ↦ None
+       | Some g ↦ elim (h.number xs 148 8) [
+          | None ↦ None
+          | Some c ↦ elim (fields.checksum xs) [
+             | None ↦ None
+             | Some v ↦ cond (eqb c v)
+               (elim (num.read (take 12 (drop 124 xs))) [
+                  | None ↦ None
+                  | Some n ↦ elim (size k n over cap) [
+                     | None ↦ None
+                     | Some m ↦ Some (k, m, g)
+                  ]
+               ]) None
+          ]
+       ]
+     ]) None
+
+abbrev pub long : Bytes → ℕ → Option Bytes
+long xs cap =
+    let n = length xs in
+    cond (ltb 1 n && leb n cap && leb n 1048576 && eqb (fields.first xs 0) (n - 1))
+       (Some (take (n - 1) xs)) None
+
+abbrev pub name : Bytes → Bool → Option Bytes
+name xs link =
+    let label = take 100 (cond link (drop 157 xs) xs) in
+    cond (eqb (length xs) 512) (Some (take (fields.first label 0) label)) None
+
+abbrev pub attributes : Bytes → Option (Option ℕ × Option ℕ × Option ℕ × Option ℕ)
+attributes xs = cond (eqb (length xs) 512)
+    (Some (h.number xs 100 8, num.read (take 8 (drop 108 xs)),
+           num.read (take 8 (drop 116 xs)), num.read (take 12 (drop 136 xs)))) None

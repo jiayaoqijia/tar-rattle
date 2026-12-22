@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+fn digit(n: usize, place: usize) -> u8
+    requires { 0 < place }
+    ensures exact { result ≡ specs.digit n place }
+    ensures ascii { (48 ≤ result) × (result ≤ 55) }
+{ 48 + ((n / place) % 8) as u8 }
+
+fn byte(n: usize, place: usize) -> u8
+    requires { 0 < place }
+    ensures { result ≡ specs.byte n place }
+{ ((n / place) % 256) as u8 }
+
+/// Encode seven octal digits plus NUL. Optionally use a positive
+/// eight-byte base-256 encoding for larger uid and gid values.
+pub fn narrow(n: usize, binary: bool) -> Option<[u8; 8]>
+    ensures exact { result ≡ specs.narrow n binary }
+{
+    if n < 2097152 {
+        return Some([digit(n, 262144), digit(n, 32768), digit(n, 4096), digit(n, 512),
+                     digit(n, 64), digit(n, 8), digit(n, 1), 0]);
+    }
+    if !binary || n >= 4611686018427387904 { return None; }
+    Some([128 + byte(n, 72057594037927936), byte(n, 281474976710656),
+          byte(n, 1099511627776), byte(n, 4294967296), byte(n, 16777216),
+          byte(n, 65536), byte(n, 256), byte(n, 1)])
+}
+
+/// Encode a size or timestamp as eleven octal digits plus NUL, or
+/// optionally as a twelve-byte positive base-256 value.
+pub fn wide(n: usize, binary: bool) -> Option<[u8; 12]>
+    ensures exact { result ≡ specs.wide n binary }
+{
+    if n < 8589934592 {
+        return Some([digit(n, 1073741824), digit(n, 134217728), digit(n, 16777216),
+                     digit(n, 2097152), digit(n, 262144), digit(n, 32768),
+                     digit(n, 4096), digit(n, 512), digit(n, 64), digit(n, 8), digit(n, 1), 0]);
+    }
+    if !binary { return None; }
+    Some([128, 0, 0, 0, byte(n, 72057594037927936), byte(n, 281474976710656),
+          byte(n, 1099511627776), byte(n, 4294967296), byte(n, 16777216),
+          byte(n, 65536), byte(n, 256), byte(n, 1)])
+}

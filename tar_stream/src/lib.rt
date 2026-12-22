@@ -89,3 +89,22 @@ impl Archive {
         c
     }
 }
+
+impl Archive {
+    /// Optional extended profile. Consume one complete nonzero header at
+    /// a record boundary. Use next for payloads, padding and end markers.
+    pub fn admit(&mut self, h: &[u8], over: Option<usize>, cap: usize)
+        -> Option<(u8, usize, bool)>
+        ensures exact { (self.new, result) ≡ specs.admit self.old h.now over cap }
+        ensures atomic { result ≡ None → self.new ≡ self.old }
+        ensures aligned {
+            (r : _) → result ≡ Some r → (length h.now ≡ 512) × (self.new.1 ≡ r.1) ×
+            (self.new.2 < 512) × ((self.new.1 + self.new.2) % 512 ≡ 0)
+        }
+    {
+        if self.phase != 0 || self.body != 0 || self.pad != 0 { return None; }
+        let r = tar_extended::read(h, over, cap)?;
+        *self = Self { phase: 0, body: r.1, pad: tar_fields::padding(r.1) };
+        Some(r)
+    }
+}

@@ -2,16 +2,21 @@
 
 # tar-rattle
 
-Incremental ustar archive reading and writing over blocking Rust streams, with Rattle proofs for
+Incremental tar archive reading and writing over blocking Rust streams, with Rattle proofs for
 header decoding, record alignment and byte accounting. A partial port of
 [tar 0.4.47](https://crates.io/crates/tar/0.4.47) with a distinct API.
 
-**Private research checkpoint.** The port and Rattle compiler are unaudited. Use controlled
-inputs. No filesystem extraction, path safety guarantee or compression. Reads support only
-plain ustar regular files and directories, unsigned checksums, octal sizes, zero-filled
-padding and two terminal zero records. GNU, sparse, PAX, links, devices, legacy encodings
-and binary numbers are outside this profile. The reference crate accepts some archives
-this checker rejects, including streams with no end markers.
+**Research preview.** The port and Rattle compiler are unaudited. Use controlled inputs.
+There is no filesystem extraction, path safety guarantee or compression. The default reader
+and writer support plain ustar files and directories. An optional profile adds ordinary
+GNU headers, long names, links, positive binary numbers and selected local PAX fields.
+Both require unsigned checksums, zero-filled padding and two terminal zero records.
+No sparse files, devices, global PAX, legacy formats or PAX writing.
+
+| Scope | Evidence |
+|---|---|
+| Proved | Header and numeric field decoding, numeric encoding, PAX record boundaries, alignment, reader transitions and writer byte budgets against AnTT models |
+| Tested | Blocking I/O, whole-header assembly, metadata application, member iteration and comparisons with the pinned crate |
 
 ## Incremental reading
 
@@ -49,6 +54,39 @@ flowchart LR
     Z --> E[Second zero record]
 ```
 
+## Extended reading
+
+Call `tar::Archive::with_extensions(reader, metadata_limit)` for the wider profile.
+Read and skip bodies in the same way. The limit is per logical member, capped at
+1,048,576 bytes. It counts the total body length of extension records, including
+any final NULs. It excludes framing and padding. A zero limit still permits direct
+GNU records, hard links and symlinks. Links and directories must have empty bodies.
+A link target is returned by `link_name_bytes()` and is never followed.
+
+- GNU path and link extensions must be nonempty, terminate in exactly one NUL
+  and precede their logical member. A long path and a long target may appear together.
+- A local PAX header may supply `path`, `linkpath`, `size`, `uid` and `gid`.
+  These overrides apply once. A PAX size replaces a parseable header size before
+  the body and padding budget is set. The effective size must be at most
+  2^64 − 1,024 and the next aligned offset must fit in 64 bits. The size
+  and IDs use unsigned decimal digits. IDs must be below 2^62. A link
+  target requires a hard link or symlink member. Keys `mtime`, `atime`, `ctime`, `uname`,
+  `gname` and `comment` remain available in `pax_bytes()` only.
+- Each record has a decimal byte count, a space, a nonempty key, an equals
+  sign, a nonempty value and a trailing LF. Reject internal LF and NUL, unknown
+  or duplicate keys, multiple PAX headers, and mixtures of PAX and GNU extensions
+  for one member. No more than 128 key-value records may be inspected.
+- `attributes()` returns mode, effective uid and gid, and the original header's
+  integral mtime. Nonessential malformed fields may be absent. `size()` gives the
+  effective length. `header()` retains the on-wire record. `raw_header_position()`
+  and `raw_file_position()` refer to the member after any extension records.
+
+For a Rattle caller, use `tar_stream::Archive::admit` at the start of a nonzero
+header, passing exactly 512 bytes. Supply the previously validated local size
+override if any, and the remaining extension budget. Continue with `next` for
+payloads, padding and terminal records. The caller must manage pending metadata
+and reject dangling descriptors. The Rust adapter handles these steps.
+
 ## Incremental writing
 
 Pass a blocking `Write` to `tar::Builder::new`. Call `begin(&header)`, any number of
@@ -64,6 +102,14 @@ nonempty relative byte path. Components must be ordinary names. Paths longer tha
 100 bytes. Directory size must be zero. Encoding rejects numbers too large for the
 fixed octal fields. Passing an existing record to begin preserves its raw metadata.
 
+For GNU output use `begin_gnu(path, kind, link, size, attrs)` in place of `begin`.
+Pass a `tar::Attributes` value with mode, uid, gid and mtime. Use byte `b'0'` for
+a regular file, `b'5'` for a directory, `b'1'` for a hard link and `b'2'` for a symlink.
+Only links require a target. The same relative component checks apply to both names.
+The writer automatically emits GNU extensions for names over 100 bytes, subject
+to the combined 1 MiB extension limit. It checks the names and numeric fields
+before writing any descriptor. Continue with `write_chunk` and `end` as above.
+
 ## Proof boundary
 
 | Area | Machine-checked against AnTT |
@@ -72,8 +118,11 @@ fixed octal fields. Passing an existing record to begin preserves its raw metada
 | [Header](tar_header/specs/Lib.antt) | Record length, magic, supported type, checksum comparison, size and directory restriction, raw path assembly and optional metadata numbers |
 | [Reader](tar_stream/specs/Lib.antt) | Exact per-call event and next state, consumed-byte bound, rollback on error or short read, body and padding conservation |
 | [Builder](tar_build/specs/Lib.antt) | Validated header acceptance, exact chunk budget, refusal of overrun and unfinished entries, padding count, idempotent two-record finish |
+| [Numeric fields](tar_numbers/specs/Lib.antt) and [encoding](tar_encode/specs/Lib.antt) | Exact fixed-width octal and positive base-256 encodings and their supported decoding rules |
+| [Extended headers](tar_extended/specs/Lib.antt) | Dialect, type, effective length, positive metadata size bounded by the supplied budget and 1 MiB, and GNU path and link fields |
+| [PAX](tar_pax/specs/Lib.antt) | Checked decimal conversion and the exact key, separator and end offsets of a local record |
 
-The Rust blocking I/O adapters, header construction, sink writes and interoperability
+The Rust blocking I/O adapters, full header assembly, metadata handling and interoperability
 are tested only. There is no proof of full archive round trips, global chunk invariance,
 equivalence to tar-rs or resource use. The header inspector accepts a nonempty name
 without validating it as a filesystem path. It does not require mode, uid, gid or mtime
@@ -92,12 +141,12 @@ cargo run --locked --manifest-path tests/oracle/Cargo.toml > build/vectors
 bazel-bin/tests/vector_test/vector_test build/vectors
 ```
 
-Require exit status zero at each step. The locked upstream generator creates an empty
-archive and 64 seven-entry archives in memory. The replay uses 11 chunk schedules for
-each archive and compares header offsets, file offsets, decoded metadata, path and body
-bytes. It rebuilds each canonical fixture and compares the entire result. The 715
-comparisons include repeated fixtures across different delivery schedules. The extra
-checks cover incomplete entries, rejected writes, archive truncation, malformed headers,
-padding, end markers, unread body skipping and retaining bytes after the archive.
+Require exit status zero at each step. The [locked upstream generator](tests/oracle/src/main.rs)
+creates 65 ustar, 32 GNU and 32 local PAX archives in memory. The [replay](tests/vector_test/src/main.rs)
+compares the same 129 fixtures under 11 delivery schedules. These 1,419 comparisons
+cover decoded headers, path and link bytes, positions, payloads and skipping unread
+bodies. The ustar and GNU fixtures also undergo byte-for-byte reconstruction.
+PAX is read only. Separate checks cover numeric boundaries, incomplete streams,
+rejected writes, short reads, aggregate metadata limits and retaining trailing input.
 
 [Proof boundaries](SOUNDNESS.md) · [Security](SECURITY.md) · [Third-party material](THIRD_PARTY.md) · [GPL-3.0-only](LICENSE)

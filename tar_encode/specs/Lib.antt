@@ -1,0 +1,33 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, max, min, not,
+    take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub digit : ℕ → ℕ → ℕ
+digit n place = 48 + ((n / place) % 8)
+abbrev pub byte : ℕ → ℕ → ℕ
+byte n place = (n / place) % 256
+
+abbrev pub narrow : ℕ → Bool → Option Bytes
+narrow n binary =
+    cond (ltb n 2097152)
+        (Some [ digit n 262144, digit n 32768, digit n 4096, digit n 512,
+                digit n 64, digit n 8, digit n 1, 0 ])
+        (cond (binary && ltb n 4611686018427387904)
+          (Some [ 128 + byte n 72057594037927936, byte n 281474976710656,
+                  byte n 1099511627776, byte n 4294967296, byte n 16777216,
+                  byte n 65536, byte n 256, byte n 1 ]) None)
+
+abbrev pub wide : ℕ → Bool → Option Bytes
+wide n binary =
+    cond (ltb n 8589934592)
+        (Some [ digit n 1073741824, digit n 134217728, digit n 16777216, digit n 2097152,
+                digit n 262144, digit n 32768, digit n 4096, digit n 512, digit n 64,
+                digit n 8, digit n 1, 0 ])
+        (cond binary
+          (Some [ 128, 0, 0, 0, byte n 72057594037927936, byte n 281474976710656,
+                  byte n 1099511627776, byte n 4294967296, byte n 16777216,
+                  byte n 65536, byte n 256, byte n 1 ]) None)

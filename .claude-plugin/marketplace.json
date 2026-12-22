@@ -5,7 +5,7 @@
     {
       "name": "tar-rattle",
       "source": "./",
-      "description": "Use the incremental tar reader and byte-budget builder."
+      "description": "Use the incremental ustar and GNU reader and builder."
     }
   ]
 }

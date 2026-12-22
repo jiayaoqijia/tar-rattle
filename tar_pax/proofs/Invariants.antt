@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget, false, length, ◌+◌, ◌≡◌
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.tar_pax.crate.given {𝓁} as ask
+use Rattle.tar_pax.specs as s
+abbrev pub decimal : ask.decimal-given
+decimal = record {
+    loop-b = λ a. s.decimal a.b-iterator a.n a.seen ≡ s.decimal a.xs.now 0 false;
+}
+abbrev pub index : ask.index-given
+index = record {
+    loop-b = λ a. (a.i + length a.b-iterator ≡ length a.xs.now) ×
+        (s.index a.b-iterator a.needle a.i ≡ s.index a.xs.now a.needle 0);
+}

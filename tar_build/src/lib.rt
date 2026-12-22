@@ -77,3 +77,23 @@ impl Builder {
         Some(1024)
     }
 }
+
+impl Builder {
+    /// Admit an extended physical member. The writer does not emit PAX
+    /// overrides, so each record always commits its own declared length.
+    pub fn begin_extended(&mut self, h: &[u8]) -> bool
+        ensures exact { (self.new, result) ≡ specs.begin_extended self.old h.now }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures aligned { result ≡ true → (length h.now ≡ 512) × (self.new.2 < 512) × ((self.new.1 + self.new.2) % 512 ≡ 0) }
+    {
+        if self.phase != 0 { return false; }
+        match tar_extended::read(h, None, 1048576) {
+            None => false,
+            Some((k, n, _)) => {
+                if k == 120 { return false; }
+                *self = Self { phase: 1, left: n, pad: tar_fields::padding(n) };
+                true
+            }
+        }
+    }
+}

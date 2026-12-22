@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "tar_extended",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//tar_fields",
+        "//tar_header",
+        "//tar_numbers",
+    ],
+)
